@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>for joyce</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark;background:#000}
+html,body{height:100%;margin:0;background:#000;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+canvas{display:block;background:#000;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#snd{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.55);color:#b86a78;border:1px solid #3a1a22;border-radius:999px;padding:7px 13px;font:12px "Courier New",monospace;opacity:.6;cursor:pointer;z-index:5}
+#snd:hover,#snd:focus-visible{opacity:1;outline:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="snd" type="button" aria-label="Toggle sound">♪ tap</button>
+<script>
+(function(){
+var COLS=56, ROWS=42, CW=0.6, CH=1;
+var MSG="for joyce ♥ my dearest joyce, i wrote this letter for you, in the only language my heart knows. every word is a petal, every line a promise. you are the calm inside my noise, the light that finds me in the dark. if i could, i would plant a whole garden of days for you to walk through, and never let one wilt. you are my favorite thought, my softest place to land. for joyce, always ♥ with all my love, forever yours ✦ ";
+var SYM="♥✦·*~+",SCR="@#%&*+=8$",RAMP=" .:-=+*#%@";
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+function H(a,b,c){var x=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return x-Math.floor(x);}
+function clamp(v,a,b){return v<a?a:v>b?b:v;}
+
+/* ---------- build rose target ---------- */
+var target=new Array(COLS*ROWS).fill(null), delays=new Float32Array(COLS*ROWS), distN=new Float32Array(COLS*ROWS);
+var cx=COLS*CW/2, cy=13, R=10.2;
+var leaves=[{x:20.8,y:29.5,a:-0.55,A:4.3,B:1.55},{x:12.8,y:33.5,a:0.55,A:4.3,B:1.55}];
+function frac(x){return x-Math.floor(x);}
+for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+  var i=r*COLS+c, px=(c+.5)*CW, py=(r+.5)*CH, cell=null;
+  var dx=px-cx, dy=py-cy, d=Math.hypot(dx,dy), th=Math.atan2(dy,dx);
+  distN[i]=clamp(d/24,0,1);
+  var rb=R*(0.86+0.14*Math.cos(5*th+1)+0.05*Math.cos(9*th));
+  if(dy>0) rb*=0.93;
+  if(d<rb){
+    var u=th/(2*Math.PI)*3+Math.log(d+0.6)*2.4, f=frac(u), edge=f<0.11||d>rb-0.8;
+    var v=0.25+0.55*f+0.2*(1-d/rb)+(H(c,r,1)-.5)*.12;
+    var ch=edge?'@':RAMP[clamp(Math.floor(v*10),1,9)];
+    if(d<1.3) ch='@';
+    cell={ch:ch,h:352+(H(c,r,2)-.5)*8,s:82,l:d<1.3?16:(edge?(55+H(c,r,3)*10):(20+30*f)),edge:edge,alt:'#%'[H(c,r,4)<.5?0:1]};
+  } else {
+    var sx=cx+1.1*Math.sin((py-21)*0.22);
+    if(py>20.8&&py<39.6&&Math.abs(px-sx)<0.62){
+      cell={ch:H(c,r,5)<.12?'}':'|',h:96,s:50,l:30+H(c,r,6)*12,edge:false,alt:'!'};
+    } else {
+      for(var k=0;k<2;k++){
+        var L=leaves[k], ux=px-L.x, uy=py-L.y, cs=Math.cos(L.a), sn=Math.sin(L.a);
+        var xr=ux*cs+uy*sn, yr=-ux*sn+uy*cs;
+        if((xr/L.A)*(xr/L.A)+(yr/L.B)*(yr/L.B)<1){
+          var vein=Math.abs(yr)<0.4;
+          cell={ch:vein?':':'%&8#'[Math.floor(H(c,r,7)*4)],h:128,s:55,l:vein?44:24+H(c,r,8)*14,edge:vein,alt:'&'};
+          break;
+        }
+      }
+    }
+  }
+  target[i]=cell;
+  delays[i]=3.4+4.6*(0.55*distN[i]+0.45*H(c,r,9));
+}
+var cap="♥ for joyce ♥", capRow=40, capStart=Math.floor((COLS-cap.length)/2);
+for(var j=0;j<cap.length;j++){
+  var ci=capRow*COLS+capStart+j;
+  if(cap[j]===' ') continue;
+  target[ci]={ch:cap[j],h:40,s:80,l:72,edge:true,alt:cap[j]};
+  delays[ci]=9.3+j*0.1;
+}
+// per-cell letter style
+var letterL=new Float32Array(COLS*ROWS);
+for(var q=0;q<letterL.length;q++) letterL[q]=34+H(q,3,3)*22;
+
+/* ---------- sizing ---------- */
+var fs=12, dpr=1;
+function resize(){
+  dpr=Math.min(window.devicePixelRatio||1,3);
+  var w=window.innerWidth, h=window.innerHeight;
+  fs=Math.min(w*0.96/(COLS*CW), h*0.94/(ROWS*CH), 24);
+  var W=Math.floor(COLS*CW*fs), Hh=Math.floor(ROWS*CH*fs);
+  cv.style.width=W+'px'; cv.style.height=Hh+'px';
+  cv.width=Math.floor(W*dpr); cv.height=Math.floor(Hh*dpr);
+}
+window.addEventListener('resize',resize); resize();
+
+/* ---------- animation ---------- */
+var t0=performance.now();
+function draw(now){
+  var T=(now-t0)/1000, cw=CW*fs, ch=CH*fs;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,cv.width/dpr,cv.height/dpr);
+  ctx.font=fs+'px "Courier New", monospace';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  var slot=Math.floor(T*5), pslot=Math.floor(T*3), pf=1-((T*3)%1);
+  for(var r=0;r<ROWS;r++){
+    for(var c=0;c<COLS;c++){
+      var i=r*COLS+c, cell=target[i];
+      var p=clamp((T-delays[i])/0.9,0,1);
+      var a=clamp((T-(r*0.025+H(c,r,11)*0.5))/0.3,0,1);
+      var x=(c+.5)*cw, y=(r+.5)*ch, chr, col, al=1;
+      if(p<1 && !(cell && p>0)){
+        // letter layer
+        if(a<=0) continue;
+        chr=MSG[i%MSG.length];
+        var sv=H(c,r,slot);
+        if(sv<0.035) chr=SYM[Math.floor(sv/0.035*SYM.length)];
+        var tw=6*Math.sin(T*2+c*.6+r*.4);
+        col='hsl(345,60%,'+(letterL[i]+tw+(sv<0.035?18:0))+'%)';
+        al=a*(cell?1:(1-p));
+        if(chr===' ') continue;
+      } else if(cell && p<1){
+        chr=SCR[Math.floor(H(c,r,Math.floor(T*20))*SCR.length)];
+        col='hsl('+cell.h+','+cell.s+'%,'+(cell.l+15)+'%)';
+      } else if(cell){
+        chr=cell.ch;
+        if(cell.edge && H(c,r,Math.floor(T*8))<0.03) chr=cell.alt;
+        var l=cell.l+5*Math.sin(T*2+c*.7+r*.5);
+        col='hsl('+cell.h+','+cell.s+'%,'+l+'%)';
+      } else {
+        var s=H(c,r,pslot+500), pr=0.010+0.035*Math.exp(-distN[i]*9);
+        if(s>=pr) continue;
+        chr='·.*✦'[Math.floor(H(c,r,pslot+900)*4)];
+        col=H(c,r,pslot+700)<.3?'hsl(42,80%,65%)':'hsl(348,70%,55%)';
+        al=pf*.8;
+      }
+      ctx.globalAlpha=al; ctx.fillStyle=col; ctx.fillText(chr,x,y);
+    }
+  }
+  ctx.globalAlpha=1;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+/* ---------- audio ---------- */
+var ac=null,out=null,pad=null,userMuted=false,bellTimer=null,btn=document.getElementById('snd');
+function label(){
+  btn.textContent=(!ac||ac.state!=='running')?(userMuted?'♪ off':'♪ tap'):(userMuted?'♪ off':'♪ on');
+}
+function build(){
+  var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
+  ac=new AC(); out=ac.createGain(); out.gain.value=0; out.connect(ac.destination);
+  pad=ac.createGain(); pad.gain.value=1;
+  var lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=900;
+  pad.connect(lp); lp.connect(out);
+  [110,164.81,220,277.18,329.63].forEach(function(f,i){
+    var o=ac.createOscillator(),g=ac.createGain(),lfo=ac.createOscillator(),lg=ac.createGain();
+    o.type='sine'; o.frequency.value=f; o.detune.value=i%2?4:-4; g.gain.value=0.12;
+    lfo.frequency.value=0.05+i*0.02; lg.gain.value=0.08;
+    lfo.connect(lg); lg.connect(g.gain); o.connect(g); g.connect(pad); o.start(); lfo.start();
+  });
+  var notes=[440,493.88,554.37,659.25,739.99,880];
+  bellTimer=setInterval(function(){
+    if(ac.state!=='running') return;
+    var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+    o.type='sine'; o.frequency.value=notes[Math.floor(Math.random()*notes.length)];
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(0.05,t+0.03);
+    g.gain.exponentialRampToValueAtTime(0.0008,t+3);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t+3.2);
+  },2600);
+  ac.addEventListener('statechange',label);
+  return true;
+}
+function apply(){ if(out) out.gain.setTargetAtTime(userMuted?0:0.28,ac.currentTime,1.2); label(); }
+function start(){
+  try{
+    if(!ac && !build()) return;
+    var pr=ac.resume(); if(pr&&pr.then) pr.then(apply); else apply();
+  }catch(e){}
+}
+try{ start(); }catch(e){}
+var gestured=false;
+function firstGesture(){
+  if(gestured) return; gestured=true;
+  if(!userMuted) start();
+  ['pointerdown','touchend','keydown'].forEach(function(n){window.removeEventListener(n,firstGesture);});
+}
+['pointerdown','touchend','keydown'].forEach(function(n){window.addEventListener(n,firstGesture,{passive:true});});
+btn.addEventListener('click',function(e){
+  e.stopPropagation(); gestured=true;
+  if(!ac||ac.state!=='running'){ userMuted=false; start(); }
+  else { userMuted=!userMuted; apply(); }
+});
+cv.addEventListener('click',function(){ t0=performance.now(); });
+label();
+})();
+</script>
+</body>
+</html>
